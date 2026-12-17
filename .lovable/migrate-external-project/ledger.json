@@ -1,6 +1,6 @@
 {
   "source": "code archive project-revival-2459a85f-main.zip (eleventh import per its own notes): TanStack Start website at the root, Express + PostgreSQL API server in server/ (deployed on Railway per the archive's notes)",
-  "decision_note": "The archive's notes record the owner's repeated answer that the Railway server stays and Lovable Cloud is not used. That answer has not been given in this project yet: asked on 2026-12-17 23:42 UTC, building with 'Railway stays' until answered. Nothing was moved to Lovable Cloud.",
+  "decision_note": "Owner confirmed in this project on 2026-12-17 23:45 UTC: the Railway server stays and Lovable Cloud is not used (saved to memory).",
   "capabilities": [
     {
       "capability": "website code (routes /, /dashboard, /maintenance; admin, seller, bot-hosting, complaints screens)",
@@ -19,16 +19,16 @@
     {
       "capability": "database schema (40 SQL migrations)",
       "source": "server/src/db/migrations",
-      "outcome": "stays on the owner's PostgreSQL unless the owner chooses Lovable Cloud",
-      "status": "pending",
-      "next_action": "owner's answer to the Railway / Lovable Cloud question"
+      "outcome": "stays on the owner's PostgreSQL",
+      "status": "preserved",
+      "next_action": "none"
     },
     {
       "capability": "records",
       "source": "owner's PostgreSQL (no export in archive)",
-      "outcome": "stay on the owner's server unless the owner chooses Lovable Cloud",
-      "status": "pending",
-      "next_action": "owner's answer; an export is needed only if moving"
+      "outcome": "stay on the owner's server",
+      "status": "preserved",
+      "next_action": "none"
     },
     {
       "capability": "auth identities (admin, sellers, sub-sellers, 2FA)",
