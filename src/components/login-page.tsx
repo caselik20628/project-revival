@@ -1,9 +1,12 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { useState, type FormEvent } from "react";
+import { lazy, Suspense, useState, type FormEvent } from "react";
 import capturedCSS from "../styles/site.css?raw";
 import { unlockAdmin } from "@/lib/admin-auth.functions";
 import { loginGreeting } from "@/lib/login-greeting";
+
+// Loaded only when someone opens it, so the sign-in page stays light.
+const GuestComplaint = lazy(() => import("./guest-complaint"));
 
 // mode "maintenance" is the admin-only sign-in at /maintenance; "closed" shows the maintenance notice instead of the form.
 export type LoginMode = "normal" | "maintenance" | "closed";
@@ -15,6 +18,7 @@ export function LoginPage({ mode, message }: { mode: LoginMode; message: string 
   // Set once the server asks for an authenticator code; holds what the first step entered.
   const [twoFactor, setTwoFactor] = useState<{ username: string; password: string } | null>(null);
   const [code, setCode] = useState("");
+  const [complain, setComplain] = useState(false);
   const navigate = useNavigate();
   const unlock = useServerFn(unlockAdmin);
 
@@ -148,9 +152,15 @@ export function LoginPage({ mode, message }: { mode: LoginMode; message: string 
           </div>
           <div className="hidden!" id="l-gate" />
           <div className="text-[#ff9a8a] text-[13px] mt-[12px] min-h-[16px] text-center" id="l-err" role="alert">{error}</div>
+          {mode === "maintenance" ? null : (
+            <button type="button" className="mt-[10px] w-full cursor-pointer border-0 bg-transparent p-[6px] text-center text-[14px] text-[#f0c27d] underline underline-offset-4" onClick={() => setComplain(true)}>
+              Scam hua? Admin se complain karein
+            </button>
+          )}
           <div className="lfoot items-center text-[#b09068] flex text-[14px] gap-[12px] tracking-[1.2px] mt-[20px] pt-0 text-center uppercase [border:0px]">Dashboard 2026</div>
         </div>
       </div>
+      {complain ? <Suspense fallback={null}><GuestComplaint onClose={() => setComplain(false)} /></Suspense> : null}
       <div className="hidden! min-h-screen" id="app">
         <ImportedHeader />
         <main className="my-0 mx-auto max-w-[720px] pt-[14px] pr-[12px] pb-[40px] pl-[12px]" id="view" />

@@ -38,3 +38,26 @@ export function complainantLine(c: Pick<AdminComplaint, "username" | "tier" | "p
   const role = c.parent_username ? `sub-seller of ${c.parent_username}` : c.tier === "pro" ? "pro reseller" : c.tier === "reseller" ? "reseller" : "user";
   return `${c.username} · ${role}`;
 }
+
+/** What a guest keeps to reopen their chat: the ticket's number and its secret (the server's `ticketToken` format). */
+export type GuestKey = { number: string; token: string };
+export const TICKET_SECRET = /^ct_[0-9a-f]{64}$/;
+/** "I already have a ticket": the Ticket ID (with or without #) and the secret, or the reason they cannot be used. */
+export function ticketLogin(input: { number: string; secret: string }): { ok: true; key: GuestKey } | Refused {
+  const number = input.number.trim().replace(/^#/, "").trim();
+  if (!/^[1-9][0-9]{0,11}$/.test(number)) return { ok: false, error: "Enter your Ticket ID (numbers only)" };
+  const token = input.secret.trim();
+  if (!TICKET_SECRET.test(token)) return { ok: false, error: "Paste the full secret you got with your ticket" };
+  return { ok: true, key: { number, token } };
+}
+/** Reads the ticket saved in this browser; anything damaged counts as no ticket. */
+export function savedGuestKey(raw: string | null): GuestKey | null {
+  if (!raw) return null;
+  try {
+    const value = JSON.parse(raw) as { number?: unknown; token?: unknown } | null;
+    const checked = ticketLogin({ number: String(value?.number ?? ""), secret: String(value?.token ?? "") });
+    return checked.ok ? checked.key : null;
+  } catch {
+    return null;
+  }
+}
