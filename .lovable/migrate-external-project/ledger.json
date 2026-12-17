@@ -1,0 +1,104 @@
+{
+  "source": "code archive project-revival-2459a85f-main.zip (eleventh import per its own notes): TanStack Start website at the root, Express + PostgreSQL API server in server/ (deployed on Railway per the archive's notes)",
+  "decision_note": "The archive's notes record the owner's repeated answer that the Railway server stays and Lovable Cloud is not used. That answer has not been given in this project yet: asked on 2026-12-17 23:42 UTC, building with 'Railway stays' until answered. Nothing was moved to Lovable Cloud.",
+  "capabilities": [
+    {
+      "capability": "website code (routes /, /dashboard, /maintenance; admin, seller, bot-hosting, complaints screens)",
+      "source": "src/, public/, .site-import/",
+      "outcome": "copied to project root",
+      "status": "verified",
+      "next_action": "none (141 website tests pass, build OK, sign-in page renders at phone size, signed-out /dashboard shows sign-in)"
+    },
+    {
+      "capability": "API server code (Express, Telegram bot runtime, payments, orders)",
+      "source": "server/",
+      "outcome": "kept as files in server/; runs outside Lovable",
+      "status": "preserved",
+      "next_action": "none"
+    },
+    {
+      "capability": "database schema (40 SQL migrations)",
+      "source": "server/src/db/migrations",
+      "outcome": "stays on the owner's PostgreSQL unless the owner chooses Lovable Cloud",
+      "status": "pending",
+      "next_action": "owner's answer to the Railway / Lovable Cloud question"
+    },
+    {
+      "capability": "records",
+      "source": "owner's PostgreSQL (no export in archive)",
+      "outcome": "stay on the owner's server unless the owner chooses Lovable Cloud",
+      "status": "pending",
+      "next_action": "owner's answer; an export is needed only if moving"
+    },
+    {
+      "capability": "auth identities (admin, sellers, sub-sellers, 2FA)",
+      "source": "server/src/auth.js",
+      "outcome": "stay on the owner's server; website keeps encrypted cookie session",
+      "status": "pending",
+      "next_action": "a wrong login is refused by the server through the app (\"Incorrect username or password.\"); a real admin and seller sign-in needs the owner"
+    },
+    {
+      "capability": "authorization (admin vs seller, manager permissions)",
+      "source": "server/src/auth.js, src/lib/admin-auth.functions.ts",
+      "outcome": "preserved",
+      "status": "pending",
+      "next_action": "verify with a real login (owner)"
+    },
+    {
+      "capability": "uploaded file bytes",
+      "source": "none detected",
+      "outcome": "n/a",
+      "status": "verified",
+      "next_action": "none"
+    },
+    {
+      "capability": "static media (fonts, welcome sound)",
+      "source": "public/media",
+      "outcome": "copied as plain files (the archive's Vercel deploy needs them as files)",
+      "status": "verified",
+      "next_action": "none (Cinzel font shows on the sign-in page; welcome sound plays only after sign-in, not heard)"
+    },
+    {
+      "capability": "external providers: FamGateway deposits, PanelPay, Telegram Bot API, parent shop API, Bantibhaiya shop API",
+      "source": "server/src/payments.js, panelpay.js, bot/, upstream.js, banti.js",
+      "outcome": "preserved on the owner's server",
+      "status": "preserved",
+      "next_action": "none"
+    },
+    {
+      "capability": "public endpoints and webhooks (/api/webhooks/famgateway, /api/telegram/:botId, /api/v1 reseller API, /api/public/complaints, /health)",
+      "source": "server/src/app.js",
+      "outcome": "preserved on the owner's server address",
+      "status": "preserved",
+      "next_action": "none; external callers keep that address"
+    },
+    {
+      "capability": "schedules (bot sweep loop inside the server process)",
+      "source": "server/src/bot/runtime.js, index.js",
+      "outcome": "preserved on the owner's server",
+      "status": "preserved",
+      "next_action": "none"
+    },
+    {
+      "capability": "secrets: BACKEND_URL, SESSION_SECRET (website); server variables stay with the server host",
+      "source": "src/lib/admin-backend.server.ts, admin-auth.functions.ts",
+      "outcome": "set website values in Lovable",
+      "status": "verified",
+      "next_action": "none (SESSION_SECRET generated, BACKEND_URL = https://adminshops.up.railway.app, /health 200 version 2026-12-18.complaints-1)"
+    },
+    {
+      "capability": "cutover (Vercel deploy files)",
+      "source": "vercel.json, docs/DEPLOY-VERCEL.md",
+      "outcome": "kept; Lovable preview/publish also works",
+      "status": "pending",
+      "next_action": "owner decides where the live website is served"
+    },
+    {
+      "capability": "verification",
+      "source": "vitest (website), node --test (server, needs Postgres)",
+      "outcome": "run",
+      "status": "pending",
+      "next_action": "done: 141 website tests, build, sign-in page, signed-out /dashboard, wrong login refused. Not done: server tests (not run in this import), a real login, dashboards"
+    }
+  ]
+}
