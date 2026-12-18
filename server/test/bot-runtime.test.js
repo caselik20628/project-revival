@@ -63,6 +63,8 @@ function telegram() {
   f.calls = calls; f.of = method => calls.filter(c => c.method === method); f.gateway = gateway; f.fam = fam;
   return f;
 }
+// The newest message the bot sent the customer as a message of its own (results never edit the pressed bubble).
+const said = t => t.fetcher.of('sendMessage').filter(c => c.body.chat_id === t.from.id).at(-1).body;
 const signIn = async (api, username) => {
   const token = (await api.post('/api/auth/login').set('X-Session-Mode', 'bearer').send({ username, password: 'seller-pass' }).expect(200)).body.token;
   const auth = r => r.set('Authorization', `Bearer ${token}`);
@@ -343,10 +345,10 @@ test('Add Balance uses the bot owner\'s own gateway key and adds the money once,
   // Payment maintenance switch pauses Add Balance; a rejected key is reported to the owner, never credited.
   await t.as.post(`/api/me/hosting/bots/${t.bot.id}/ctl/settings`, { values: { payment_maintenance: '1' } }).expect(200);
   await t.update(t.press('amt:10')).expect(200);
-  assert.match(last('editMessageText').text, /paused/); assert.equal(gw.created.length, 2);
+  assert.match(last('sendMessage').text, /paused/); assert.equal(gw.created.length, 2);
   await t.as.post(`/api/me/hosting/bots/${t.bot.id}/ctl/settings`, { values: { payment_maintenance: '0', fampay_api_key: 'wrong-key' } }).expect(200);
   await t.update(t.press('amt:10')).expect(200);
-  assert.match(last('editMessageText').text, /not set up in this shop yet/); assert.equal(gw.created.length, 2);
+  assert.match(last('sendMessage').text, /not set up in this shop yet/); assert.equal(gw.created.length, 2);
   assert.equal((await t.pool.query("SELECT count(*) AS n FROM bot_events WHERE bot_id=$1 AND line LIKE 'Add Balance failed%'", [t.bot.id])).rows[0].n, '1');
 });
 
@@ -452,7 +454,7 @@ test('a picked plan offers Pay with Wallet and Pay with UPI; UPI shows a QR for 
   // A gateway reply without a UPI link still lets the customer pay, through the gateway's page.
   gw.noUpi = true;
   await t.update(t.press(`payu:${planId}`)).expect(200);
-  assert.equal(last('editMessageText').reply_markup.inline_keyboard[0][0].url, 'https://pay.example.test/ord_T2');
+  assert.equal(last('sendMessage').reply_markup.inline_keyboard[0][0].url, 'https://pay.example.test/ord_T2');
   assert.equal((await t.pool.query("SELECT count(*) AS n FROM bot_events WHERE bot_id=$1 AND line LIKE 'QR could not be made%reply fields:%'", [t.bot.id])).rows[0].n, '1');
   // When only the gateway's payment page knows the UPI link, the QR is made from there.
   gw.pageUpi = true; const photos = t.fetcher.of('sendPhoto').length;
@@ -471,7 +473,7 @@ test('when the gateway refuses or sends an unreadable reply, the owner\'s log sa
   await t.update(t.text('/start')).expect(200);
   gw.reply = { ok: false, status: 422, json: async () => ({ error: 'Connect your FamPay account first', code: 'fampay_not_connected' }) };
   await t.update(t.press('amt:50')).expect(200);
-  assert.match(t.fetcher.of('editMessageText').at(-1).body.text, /could not be started/);
+  assert.match(t.fetcher.of('sendMessage').at(-1).body.text, /could not be started/);
   gw.reply = { ok: true, status: 201, json: async () => ({ reference: 'abc', secret_value: 'do-not-log' }) };
   await t.update(t.press('amt:50')).expect(200);
   const seen = await lines();
@@ -497,7 +499,7 @@ test('when the gateway already has an unpaid order for an amount, the next free 
   // Every nearby amount taken: the customer is told to try another amount, and nothing is opened.
   for (let p = 2000; p < 2015; p += 1) gw.busy.add((p / 100).toFixed(2));
   await t.update(t.press('amt:20')).expect(200);
-  assert.match(t.fetcher.of('editMessageText').at(-1).body.text, /slightly different amount/);
+  assert.match(t.fetcher.of('sendMessage').at(-1).body.text, /slightly different amount/);
   assert.equal((await t.pool.query('SELECT count(*) AS n FROM bot_deposits')).rows[0].n, '1');
 });
 
@@ -784,7 +786,7 @@ test('Pay with Wallet takes the price once, delivers a key from own stock throug
   await t.update(t.press(`payw:${planId}`)).expect(200);
   assert.match(lastEdit().text, /Price: ₹108\.00/); assert.match(lastEdit().text, /SPIN-AAAAAA/);
   await t.update(t.press(confirmButton(lastEdit()))).expect(200);
-  assert.match(lastEdit().text, /Out of Stock!/); assert.match(lastEdit().text, /Your ₹108\.00 has been returned to your wallet/);
+  assert.match(said(t).text, /Out of Stock!/); assert.match(said(t).text, /Your ₹108\.00 has been returned to your wallet/);
   assert.equal(await walletOf(t, t.from.id), 38000);
   assert.equal((await t.pool.query("SELECT used_at FROM bot_coupons WHERE code='SPIN-AAAAAA'")).rows[0].used_at, null);
   assert.match((await t.pool.query('SELECT line FROM bot_events WHERE bot_id=$1 ORDER BY id DESC LIMIT 1', [t.bot.id])).rows[0].line, /Your own shop wallet is too low/);
@@ -796,7 +798,7 @@ test('Pay with Wallet takes the price once, delivers a key from own stock throug
   assert.equal(await walletOf(t, t.from.id), 27200);
   await t.update(t.press(`payw:${planId}`)).expect(200);
   await t.update(t.press(confirmButton(lastEdit()))).expect(200);
-  assert.match(lastEdit().text, /Out of Stock!/);
+  assert.match(said(t).text, /Out of Stock!/);
   assert.equal(await walletOf(t, t.from.id), 27200); assert.equal(await sellerCents(t), 800);
   assert.equal(Number((await t.pool.query('SELECT count(*) AS n FROM bot_orders WHERE bot_id=$1', [t.bot.id])).rows[0].n), 2);
 });
@@ -833,7 +835,7 @@ test('an API order left unfinished keeps the customer\'s payment waiting; the ke
   await t.pool.query('UPDATE bot_users SET wallet_paise=50000 WHERE bot_id=$1 AND tg_user_id=$2', [t.bot.id, t.from.id]);
   const buy = async () => { await t.update(t.press(`payw:${planId}`)).expect(200); await t.update(t.press(confirmButton(lastEdit()))).expect(200); };
   await buy();
-  assert.match(lastEdit().text, /ORDER RECEIVED/);
+  assert.match(said(t).text, /ORDER RECEIVED/);
   assert.equal(await walletOf(t, t.from.id), 38000);
   await t.app.locals.botRuntime.sweep();   // still waiting: no key, no refund
   assert.equal(await walletOf(t, t.from.id), 38000);
@@ -891,7 +893,7 @@ test('a Glory plan asks for a Guild ID, orders the launch through the owner\'s a
   await t.update(t.press(confirmButton(lastEdit()))).expect(200);
   // The launch went to the real shop with the Guild ID; customer and owner have both paid once, and the customer waits.
   assert.deepEqual({ ...asked.at(-1).body, idempotency_key: undefined }, { product_id: 62, quantity: 1, guild_id: '123456', idempotency_key: undefined });
-  assert.match(lastEdit().text, /LAUNCH REQUEST RECEIVED/); assert.match(lastEdit().text, /123456/);
+  assert.match(said(t).text, /LAUNCH REQUEST RECEIVED/); assert.match(said(t).text, /123456/);
   assert.equal(await walletOf(t, t.from.id), 38000); assert.equal(await sellerCents(t), 700);
   await t.app.locals.botRuntime.sweep();
   assert.equal((await t.pool.query('SELECT status FROM bot_purchases WHERE bot_id=$1', [t.bot.id])).rows[0].status, 'pending');
@@ -1004,10 +1006,10 @@ test('a bot on the Real Admin Shop API loads the real shop\'s products at the re
   assert.equal(Number((await t.pool.query('SELECT count(*) AS n FROM purchase_orders')).rows[0].n), 0);
   // The real shop clearly says no: the customer gets the money back.
   generate = 'refuse'; await buy();
-  assert.match(lastEdit().text, /Out of Stock!/); assert.equal(await walletOf(t, t.from.id), 44000);
+  assert.match(said(t).text, /Out of Stock!/); assert.equal(await walletOf(t, t.from.id), 44000);
   // No clear answer: nothing is retried or refunded; it waits for the bot owner, who gives the key.
   generate = 'unclear'; await buy();
-  assert.match(lastEdit().text, /ORDER RECEIVED/); assert.equal(await walletOf(t, t.from.id), 38000);
+  assert.match(said(t).text, /ORDER RECEIVED/); assert.equal(await walletOf(t, t.from.id), 38000);
   const calls = asked.length;
   await t.app.locals.botRuntime.sweep();
   assert.equal(asked.length, calls); assert.equal(await walletOf(t, t.from.id), 38000);
@@ -1063,7 +1065,7 @@ test('a Glory launch on the Real Admin Shop API is checked with the owner\'s tok
     await t.update(t.press(`payw:${planId}`)).expect(200); await t.update(t.press(confirmButton(lastEdit()))).expect(200);
   };
   await buy();
-  assert.match(lastEdit().text, /LAUNCH REQUEST RECEIVED/); assert.equal(await walletOf(t, t.from.id), 8750);   // $0.50 x ₹25
+  assert.match(said(t).text, /LAUNCH REQUEST RECEIVED/); assert.equal(await walletOf(t, t.from.id), 8750);   // $0.50 x ₹25
   launch = { ...launch, state: 'running', detail: 'Glory 9524' }; await recheck(); await t.app.locals.botRuntime.sweep();
   assert.match(toCustomer(), /GLORY LAUNCH RUNNING/);
   await t.update(t.press('gst')).expect(200);
@@ -1175,7 +1177,7 @@ test('purchase notifications stay closed until the admin opens them; then only a
   assert.equal(sale.some(c => JSON.stringify(c.body).includes('KEY-')), false);
   // Stock is empty now: the purchase fails and is refunded, and nothing is announced. Another round sends nothing twice.
   await buy();
-  assert.match(lastEdit().text, /Out of Stock!/);
+  assert.match(said(t).text, /Out of Stock!/);
   await t.app.locals.botRuntime.sweep(); await t.app.locals.botRuntime.notices();
   assert.equal(announced().length, 3);
   // In a group the bot tells only its own admin the Group ID and Topic ID.
@@ -1313,7 +1315,7 @@ test('admin alerts stay closed until the admin opens them; then deposits, top-up
   assert.match(sale[0].body.text, /User Id: 555000111\n👤 User Name: @asha_k\n👤 Name: Asha\n✅ Product: WINDOWS KEY\n⏱ Validity: 1 Day\n💰 Paid: ₹120\.00\n🚫 Paid by: Wallet\n🔑 Key Issued: KEY-2\n🆔 Order ID: ORD-[0-9A-F]{16}\n/);
   // Stock is empty: the order is refunded and the admin is told.
   await buy();
-  assert.match(lastEdit().text, /Out of Stock!/);
+  assert.match(said(t).text, /Out of Stock!/);
   assert.equal(titled('ORDER REFUNDED ALERT').length, 2);
   // A deposit, and the top-up when the gateway has the money.
   const gw = t.fetcher.gateway; gw.key = 'owner-panelpay-key';

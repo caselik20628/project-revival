@@ -12,7 +12,7 @@ import { istDate, parseOdds, pickPrize, referralPct, resellerFeePaise, buyResell
 import { DIVIDER, escapeHtml, header, istDay, istMonth, maskName, rupees, smallCaps } from './format.js';
 import { ADMIN_ACTIONS, adminAction, adminText, adminWait } from './admin.js';
 import { latestOpenTicket, openTicket, ticketMessage } from './tickets.js';
-import { BACK_MENU, blue, green, isAdmin, red, send, show } from './ui.js';
+import { BACK_MENU, blue, green, isAdmin, message, red, send, show } from './ui.js';
 import { screenKeyboard, screenLook, screenText } from './design.js';
 import { emojiBook, emojisInMessage, keepEmojis, usesEmojis } from './emojis.js';
 
@@ -298,6 +298,7 @@ async function addBalanceScreen(ctx) {
 
 // Shows one payment to the customer: the UPI QR to scan, or a Pay Now link when the gateway gave no UPI link.
 // `item` names the plan being paid for; without it this is a plain Add Balance.
+// Every payment (QR, link or a problem starting it) is a message of its own, never an edit of the menu bubble.
 async function payScreen(ctx, amountPaise, fresh, item = null) {
   const back = item ? [red('Back', `plan:${item.planId}`)] : CANCEL;
   const title = item ? `PAYMENT FOR ${escapeHtml(item.title)}` : 'ADD BALANCE';
@@ -308,7 +309,7 @@ async function payScreen(ctx, amountPaise, fresh, item = null) {
     else if (made.detail) await logEvent(ctx.pool, ctx.bot.id, `Payment could not be started: ${made.detail}`.slice(0, 480));
     const text = [header('💳', title), '', PAY_PROBLEMS[made.problem] ?? '❌ The payment could not be started. Please try again.'].join('\n');
     const keyboard = [item ? back : BACK_MENU];
-    return fresh ? send(ctx, text, keyboard) : show(ctx, text, keyboard);
+    return send(ctx, text, keyboard);
   }
   if (item) await ctx.pool.query('UPDATE bot_deposits SET plan_id=$2,guild_id=$3 WHERE id=$1', [made.deposit.id, item.planId, item.guildId ?? '']);
   const paid = [blue('I Have Paid', `dep:${made.deposit.id}`)];
@@ -332,7 +333,7 @@ async function payScreen(ctx, amountPaise, fresh, item = null) {
     '1️⃣ Tap <b>Pay Now</b> and pay the exact amount.', '2️⃣ Come back here after paying.', '',
     `⏳ Your balance is added automatically once the payment is received. This payment is valid for ${made.minutes} minutes.`].join('\n');
   const keyboard = [[{ text: 'Pay Now ↗', url: made.paymentUrl, style: 'success' }], paid, back];
-  return fresh ? send(ctx, text, keyboard) : show(ctx, text, keyboard);
+  return send(ctx, text, keyboard);
 }
 
 /* ───────────── paying for a plan ───────────── */
@@ -448,19 +449,27 @@ export function paidPlanMessage(deposit, outcome, settings) {
   return { text: `${depositPaidText(deposit.amount_paise, outcome.wallet ?? 0)}\n\n⚠️ ${why} Your money is safe in your wallet.`, keyboard: [[green('Shop Now', 'shop')], BACK_MENU] };
 }
 
+// Result messages (out of stock, a waiting order, a key) are always new messages, so the customer gets a notification
+// and keeps a record. The bubble that was pressed only loses its buttons; a bubble that cannot be edited is left alone.
+async function closeBubble(ctx, text) {
+  if (ctx.messageId === undefined) return;
+  try { await ctx.tg('editMessageText', { ...message(ctx, text), message_id: ctx.messageId }); } catch { /* too old or not a text bubble */ }
+}
+const SEE_BELOW = '🛒 <b>Order checked.</b> The details are in the new message below.';
+
 async function buyPlan(ctx, arg) {
   const [planId, nonce = ''] = arg.split(':');
   const reserved = await reservePurchase(ctx.pool, ctx.bot, ctx.user.tg_user_id, planId, nonce);
   if (reserved.problem === 'stale') return show(ctx, [header('ℹ️', 'ALREADY CONFIRMED'), '', 'This confirmation was already used. Check <b>My Keys</b>, or pick the plan again to buy one more.'].join('\n'), [[green('My Keys', 'keys')], [green('Shop Now', 'shop')], BACK_MENU]);
   if (reserved.problem === 'guild') return planScreen(ctx, planId);
   if (reserved.problem === 'short') return insufficient(ctx, reserved.price, reserved.wallet, /^[0-9a-f-]{36}$/.test(planId) ? `plan:${planId}` : 'shop');
-  if (reserved.problem === 'stock') return show(ctx, outOfStockText(`Your ${rupees(reserved.price)} is safe in your wallet.`, reserved.wallet), [contactRow(ctx.settings), [green('Shop Now', 'shop')], BACK_MENU]);
+  if (reserved.problem === 'stock') { await closeBubble(ctx, SEE_BELOW); return send(ctx, outOfStockText(`Your ${rupees(reserved.price)} is safe in your wallet.`, reserved.wallet), [contactRow(ctx.settings), [green('Shop Now', 'shop')], BACK_MENU]); }
   if (reserved.problem) return show(ctx, `${header('❌', 'PURCHASE FAILED')}\n\nThis plan is no longer available.`, [[red('Back', 'shop')]]);
   const outcome = await fulfilPurchase(ctx.pool, ctx.fetcher, ctx.bot, reserved.purchase);
   const done = purchaseMessage(outcome, ctx.settings);
-  if (outcome.state !== 'completed' || outcome.purchase.guild_id) return show(ctx, done.text, done.keyboard);
-  // A delivered key comes in a message of its own; the confirmation bubble becomes the receipt.
-  await show(ctx, [`✅ <b>Paid ${rupees(outcome.purchase.price_paise)} from your wallet.</b>`, `💼 New balance: ${rupees(outcome.wallet)}`].join('\n'));
+  // The confirmation bubble becomes a short receipt; the key, the wait or the refund comes in a message of its own.
+  await closeBubble(ctx, outcome.state === 'completed' && !outcome.purchase.guild_id
+    ? [`✅ <b>Paid ${rupees(outcome.purchase.price_paise)} from your wallet.</b>`, `💼 New balance: ${rupees(outcome.wallet)}`].join('\n') : SEE_BELOW);
   return send(ctx, done.text, done.keyboard);
 }
 
@@ -482,9 +491,9 @@ async function depositStatus(ctx, id) {
       return send(ctx, done.text, done.keyboard);
     }
     const wallet = seen.wallet ?? (await ctx.pool.query('SELECT wallet_paise FROM bot_users WHERE bot_id=$1 AND tg_user_id=$2', [ctx.bot.id, ctx.user.tg_user_id])).rows[0].wallet_paise;
-    return show(ctx, depositPaidText(deposit.amount_paise, wallet), [BACK_MENU]);
+    return send(ctx, depositPaidText(deposit.amount_paise, wallet), [BACK_MENU]);
   }
-  if (seen.state === 'expired') return show(ctx, [header('💳', 'ADD BALANCE'), '', '⌛ This payment has expired and nothing was added.', 'If you already paid, please contact support.'].join('\n'), [[green('Add Balance', 'addbal')], BACK_MENU]);
+  if (seen.state === 'expired') return send(ctx, [header('💳', 'ADD BALANCE'), '', '⌛ This payment has expired and nothing was added.', 'If you already paid, please contact support.'].join('\n'), [[green('Add Balance', 'addbal')], BACK_MENU]);
   return send(ctx, '⏳ Payment not received yet. It can take a minute after you pay — your balance is added automatically.');
 }
 

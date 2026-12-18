@@ -43,9 +43,10 @@ async function shop() {
   const press = data => update({ callback_query: { id: 'cb1', from, data, message: { message_id: 7, chat: { id: from.id, type: 'private' } } } });
   const lastEdit = () => fetcher.of('editMessageText').at(-1).body;
   const lastSent = () => fetcher.of('sendMessage').filter(c => c.body.chat_id === from.id).at(-1).body.text;
+  const lastMsg = () => fetcher.of('sendMessage').filter(c => c.body.chat_id === from.id).at(-1).body;
   const wallet = async () => Number((await h.pool.query('SELECT wallet_paise FROM bot_users WHERE bot_id=$1 AND tg_user_id=$2', [bot.id, from.id])).rows[0].wallet_paise);
   const sellerCents = async () => Number((await h.pool.query("SELECT balance_cents FROM users WHERE username='bot_owner'")).rows[0].balance_cents);
-  return { ...h, as, other: await signIn(h.api, 'other_seller'), bot, base: `/api/me/hosting/bots/${bot.id}`, from, text, press, lastEdit, lastSent, wallet, sellerCents };
+  return { ...h, as, other: await signIn(h.api, 'other_seller'), bot, base: `/api/me/hosting/bots/${bot.id}`, from, text, press, lastEdit, lastSent, lastMsg, wallet, sellerCents };
 }
 const own = async t => (await t.as.get(`${t.base}/ctl/own`).expect(200)).body;
 
@@ -132,13 +133,15 @@ test('a sale from own stock gives the oldest uploaded key at once, takes nothing
   await t.press(`payw:${planId}`).expect(200);
   assert.match(t.lastEdit().text, /CONFIRM PURCHASE/);
   await t.press(t.lastEdit().reply_markup.inline_keyboard[0][0].callback_data).expect(200);
-  assert.match(t.lastEdit().text, /Out of Stock!/); assert.match(t.lastEdit().text, /₹199\.00 is safe in your wallet/); assert.match(t.lastEdit().text, /contact admin/);
-  assert.deepEqual(t.lastEdit().reply_markup.inline_keyboard[0][0], { text: '📞 Contact Admin', callback_data: 'support', style: 'primary' });
+  assert.match(t.lastMsg().text, /Out of Stock!/); assert.match(t.lastMsg().text, /₹199\.00 is safe in your wallet/); assert.match(t.lastMsg().text, /contact admin/);
+  assert.deepEqual(t.lastMsg().reply_markup.inline_keyboard[0][0], { text: '📞 Contact Admin', callback_data: 'support', style: 'primary' });
+  // The result is a message of its own; the bubble that was pressed only loses its Confirm button.
+  assert.match(t.lastEdit().text, /Order checked/); assert.equal(t.lastEdit().reply_markup, undefined);
   // With a support username saved, Contact Admin opens that chat.
   await t.pool.query("UPDATE hosted_bots SET settings=settings||'{\"support_username\":\"@raj_help\"}'::jsonb WHERE id=$1", [t.bot.id]);
   await t.press(`payw:${planId}`).expect(200);
   await t.press(t.lastEdit().reply_markup.inline_keyboard[0][0].callback_data).expect(200);
-  assert.equal(t.lastEdit().reply_markup.inline_keyboard[0][0].url, 'https://t.me/raj_help');
+  assert.equal(t.lastMsg().reply_markup.inline_keyboard[0][0].url, 'https://t.me/raj_help');
   assert.equal(await t.wallet(), 50000); assert.equal(await t.sellerCents(), 0);
   plan = (await own(t)).products[0].plans[0];
   assert.deepEqual([plan.stock, plan.sold], [0, 2]);
