@@ -182,7 +182,7 @@ export function LoginPage({ mode, message }: { mode: LoginMode; message: string 
           <div className="text-[#ff9a8a] text-[13px] mt-[12px] min-h-[16px] text-center" id="l-err" role="alert">{error}</div>
           {mode === "maintenance" ? null : (
             <button type="button" className="mt-[10px] w-full cursor-pointer border-0 bg-transparent p-[6px] text-center text-[14px] text-[#f0c27d] underline underline-offset-4" onClick={() => setComplain(true)}>
-              Scam hua? Admin se complain karein
+              Any problem? Admin se complain karein
             </button>
           )}
           <div className="lfoot items-center text-[#b09068] flex text-[14px] gap-[12px] tracking-[1.2px] mt-[20px] pt-0 text-center uppercase [border:0px]">Dashboard 2026</div>

@@ -154,7 +154,7 @@ export default function GuestComplaint({ onClose }: { onClose: () => void }) {
             )
           ) : view === "new" ? (
             <form onSubmit={submitNew} noValidate>
-              <div className="note">Were you scammed or cheated by a seller? Tell the admin here. No account needed. Only the main admin reads this.</div>
+              <div className="note">Were you scammed, cheated by a seller or any problem? Tell the admin here. No account needed. Only the main admin reads this.</div>
               <label htmlFor="gc-name">Your name</label>
               <input className="tx" id="gc-name" name="name" maxLength={COMPLAINT.nameMax} autoComplete="name" />
               <label htmlFor="gc-telegram">Telegram ID</label>
