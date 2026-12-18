@@ -19,7 +19,11 @@ const CSS = `
 .gc label { color: var(--acc2); display: block; font-size: 12px; letter-spacing: .4px; margin: 10px 0 5px; text-transform: uppercase; }
 .gc input.tx, .gc textarea.tx { color: var(--txt); }
 .gc textarea.tx { height: 96px; padding: 10px 12px; resize: vertical; }
-.gc .btn { width: 100%; height: 46px; border-radius: 13px; font-size: 14px; }
+/* Same bronze as the Sign In button. */
+.gc .btn { width: 100%; height: 46px; border-radius: 13px; font-size: 14px; letter-spacing: .6px; display: flex; align-items: center; justify-content: center; color: #fff;
+  background: linear-gradient(90deg, rgb(106,52,16) 0%, rgb(168,91,35) 24%, rgb(220,141,62) 52%, rgb(168,91,35) 78%, rgb(106,52,16) 100%);
+  border: 1px solid var(--site-import-primary); text-shadow: rgba(0,0,0,0.45) 0px 1px 2px; }
+.gc .btn:disabled { opacity: .7; }
 .gc .lnk { background: none; border: 0; color: var(--acc2); cursor: pointer; font-size: 13px; padding: 10px 0 0; text-decoration: underline; width: 100%; }
 .gc code { color: var(--acc2); font-size: 12px; overflow-wrap: anywhere; user-select: all; }
 `;
