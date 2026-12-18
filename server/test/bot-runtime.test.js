@@ -225,7 +225,7 @@ test('a product switched off in the main shop shows as under maintenance in the 
   await t.pool.query('UPDATE bot_users SET wallet_paise=50000 WHERE bot_id=$1', [t.bot.id]);
   const last = () => t.fetcher.of('editMessageText').at(-1).body;
   await t.update(t.press(`prod:${t.product.id}`)).expect(200);
-  assert.match(last().text, /Stock: In Stock/); assert.match(last().text, /Price: ₹50\.00/);   // loaded at the seller's shop price: $2.00 x ₹25
+  assert.match(last().text, /PLANS & PRICING/); assert.doesNotMatch(last().text, /Stock:/); assert.match(last().text, /Price: ₹50\.00/);   // loaded at the seller's shop price: $2.00 x ₹25
   await t.pool.query('UPDATE products SET disabled=true WHERE id=$1', [t.product.id]);
   await t.pool.query('UPDATE product_plans SET disabled=true WHERE product_id=$1', [t.product.id]);
   await t.update(t.press('shop')).expect(200);
@@ -784,7 +784,7 @@ test('Pay with Wallet takes the price once, delivers a key from own stock throug
   await t.update(t.press(`payw:${planId}`)).expect(200);
   assert.match(lastEdit().text, /Price: ₹108\.00/); assert.match(lastEdit().text, /SPIN-AAAAAA/);
   await t.update(t.press(confirmButton(lastEdit()))).expect(200);
-  assert.match(lastEdit().text, /PURCHASE FAILED/); assert.match(lastEdit().text, /₹108\.00 is back in your wallet/);
+  assert.match(lastEdit().text, /Out of Stock!/); assert.match(lastEdit().text, /Your ₹108\.00 has been returned to your wallet/);
   assert.equal(await walletOf(t, t.from.id), 38000);
   assert.equal((await t.pool.query("SELECT used_at FROM bot_coupons WHERE code='SPIN-AAAAAA'")).rows[0].used_at, null);
   assert.match((await t.pool.query('SELECT line FROM bot_events WHERE bot_id=$1 ORDER BY id DESC LIMIT 1', [t.bot.id])).rows[0].line, /Your own shop wallet is too low/);
@@ -796,7 +796,7 @@ test('Pay with Wallet takes the price once, delivers a key from own stock throug
   assert.equal(await walletOf(t, t.from.id), 27200);
   await t.update(t.press(`payw:${planId}`)).expect(200);
   await t.update(t.press(confirmButton(lastEdit()))).expect(200);
-  assert.match(lastEdit().text, /PURCHASE FAILED/);
+  assert.match(lastEdit().text, /Out of Stock!/);
   assert.equal(await walletOf(t, t.from.id), 27200); assert.equal(await sellerCents(t), 800);
   assert.equal(Number((await t.pool.query('SELECT count(*) AS n FROM bot_orders WHERE bot_id=$1', [t.bot.id])).rows[0].n), 2);
 });
@@ -845,7 +845,7 @@ test('an API order left unfinished keeps the customer\'s payment waiting; the ke
   const second = (await t.pool.query("SELECT seller_order_id FROM bot_purchases WHERE bot_id=$1 AND status='pending'", [t.bot.id])).rows[0].seller_order_id;
   await settleOrder(t.pool, second, { action: 'refund' }, null);
   await t.app.locals.botRuntime.sweep(); await t.app.locals.botRuntime.sweep();
-  assert.match(toCustomer(), /PURCHASE FAILED/);
+  assert.match(toCustomer(), /Out of Stock!/);
   assert.equal(await walletOf(t, t.from.id), 38000);
   assert.equal(Number((await t.pool.query('SELECT count(*) AS n FROM bot_orders WHERE bot_id=$1', [t.bot.id])).rows[0].n), 1);
 });
@@ -1004,7 +1004,7 @@ test('a bot on the Real Admin Shop API loads the real shop\'s products at the re
   assert.equal(Number((await t.pool.query('SELECT count(*) AS n FROM purchase_orders')).rows[0].n), 0);
   // The real shop clearly says no: the customer gets the money back.
   generate = 'refuse'; await buy();
-  assert.match(lastEdit().text, /PURCHASE FAILED/); assert.equal(await walletOf(t, t.from.id), 44000);
+  assert.match(lastEdit().text, /Out of Stock!/); assert.equal(await walletOf(t, t.from.id), 44000);
   // No clear answer: nothing is retried or refunded; it waits for the bot owner, who gives the key.
   generate = 'unclear'; await buy();
   assert.match(lastEdit().text, /ORDER RECEIVED/); assert.equal(await walletOf(t, t.from.id), 38000);
@@ -1175,7 +1175,7 @@ test('purchase notifications stay closed until the admin opens them; then only a
   assert.equal(sale.some(c => JSON.stringify(c.body).includes('KEY-')), false);
   // Stock is empty now: the purchase fails and is refunded, and nothing is announced. Another round sends nothing twice.
   await buy();
-  assert.match(lastEdit().text, /PURCHASE FAILED/);
+  assert.match(lastEdit().text, /Out of Stock!/);
   await t.app.locals.botRuntime.sweep(); await t.app.locals.botRuntime.notices();
   assert.equal(announced().length, 3);
   // In a group the bot tells only its own admin the Group ID and Topic ID.
@@ -1313,7 +1313,7 @@ test('admin alerts stay closed until the admin opens them; then deposits, top-up
   assert.match(sale[0].body.text, /User Id: 555000111\n👤 User Name: @asha_k\n👤 Name: Asha\n✅ Product: WINDOWS KEY\n⏱ Validity: 1 Day\n💰 Paid: ₹120\.00\n🚫 Paid by: Wallet\n🔑 Key Issued: KEY-2\n🆔 Order ID: ORD-[0-9A-F]{16}\n/);
   // Stock is empty: the order is refunded and the admin is told.
   await buy();
-  assert.match(lastEdit().text, /PURCHASE FAILED/);
+  assert.match(lastEdit().text, /Out of Stock!/);
   assert.equal(titled('ORDER REFUNDED ALERT').length, 2);
   // A deposit, and the top-up when the gateway has the money.
   const gw = t.fetcher.gateway; gw.key = 'owner-panelpay-key';
