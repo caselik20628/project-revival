@@ -1,12 +1,35 @@
 import { useRef, useState, type ReactNode } from "react";
+import { BAN_REASON_MAX, banDraft } from "@/lib/ban";
 import { Ei, ListState, Modal, PageHead, Pager, Toggle, amountInput, money, newKey, useAction, useAdmin, useAdminQuery, when, type Paged } from "./core";
 
 export type User = {
-  id: string; username: string; status: "active" | "banned"; balance_cents: string; bot_credit_cents?: string; parent_id: string | null; parent_username: string | null;
+  id: string; username: string; status: "active" | "banned"; ban_reason?: string | null; balance_cents: string; bot_credit_cents?: string; parent_id: string | null; parent_username: string | null;
   tier: "user" | "reseller" | "pro"; can_add_funds: boolean; can_sub_sellers: boolean; sub_famgateway?: boolean; sub_own_rate?: boolean; api_enabled: boolean; api_rate_limit: number | null;
   deposit_rate_bp: number; sub_count: string; deposited_cents: string; created_at: string;
 };
 const rate = (bp: number) => String(Number((bp / 10000).toFixed(4)));
+
+/** Ban with a reason: the user reads the reason on the sign-in page after entering the right password. */
+function BanModal({ user }: { user: User }) {
+  const { call, closeModal, toast } = useAdmin();
+  const { run, busy } = useAction();
+  const [reason, setReason] = useState("");
+  async function ban() {
+    const draft = banDraft(reason);
+    if (!draft.ok) return toast(draft.error, "bad");
+    if (await run(async () => { await call("PATCH", `/users/${user.id}`, { body: { status: "banned", banReason: draft.reason } }); return true; }, "User banned")) closeModal();
+  }
+  return (
+    <Modal title="Ban user">
+      <div className="note" style={{ fontSize: 13, marginBottom: 10 }}><b>{user.username}</b> will not be able to sign in, buy keys or use the API. Their balance and history are kept.</div>
+      <textarea className="tx" aria-label="Ban reason" style={{ height: 80, padding: "10px 12px" }} maxLength={BAN_REASON_MAX} placeholder="Reason (the user sees this on the sign-in page)" value={reason} onChange={(e) => setReason(e.target.value)} />
+      <div className="row" style={{ marginTop: 12 }}>
+        <button className="btn ghost sm" onClick={closeModal}>Cancel</button>
+        <button className="btn red sm" disabled={busy} onClick={() => void ban()}>Ban</button>
+      </div>
+    </Modal>
+  );
+}
 
 export function Confirm({ title, text, yes, danger, onYes }: { title: string; text: ReactNode; yes: string; danger?: boolean; onYes: () => Promise<unknown> }) {
   const { closeModal } = useAdmin();
@@ -251,6 +274,7 @@ function UserCard({ user }: { user: User }) {
         {user.parent_id ? <span className="tag p">SUB</span> : null}
         {banned ? <span className="tag r">BANNED</span> : null}
       </div>
+      {banned && user.ban_reason ? <div className="st"><span style={{ overflowWrap: "anywhere" }}>🚫 Ban reason: <b>{user.ban_reason}</b></span></div> : null}
       {Number(user.sub_count) > 0 ? (
         <div className="st"><span><Ei n="users" /> {user.sub_count} sub-seller{Number(user.sub_count) === 1 ? "" : "s"}</span>
           <button className="ib" style={{ height: 30, flex: "none", padding: "0 10px" }} onClick={() => openModal(<SubsModal user={user} />)}>View</button></div>
@@ -269,9 +293,10 @@ function UserCard({ user }: { user: User }) {
         <button className="ib" onClick={() => openModal(<DepositRateModal user={user} />)}>💱 Deposit Rate</button>
         <button className="ib" onClick={() => openModal(<ApiModal user={user} />)}><Ei n="api" /> API</button>
         <button className="ib o" onClick={() => openModal(<PasswordModal min={6} title={<>Password · {user.username}</>} onSave={(password) => run(() => call("POST", `/users/${user.id}/password`, { body: { password } }), "Password changed")} />)}><Ei n="key" /> Password</button>
-        <button className="ib r" onClick={() => openModal(<Confirm title={banned ? "Unban user" : "Ban user"} yes={banned ? "Unban" : "Ban"} danger={!banned}
-          text={banned ? <>Let <b>{user.username}</b> use the shop again?</> : <><b>{user.username}</b> will not be able to buy keys or use the API. Their balance and history are kept.</>}
-          onYes={() => run(() => call("PATCH", `/users/${user.id}`, { body: { status: banned ? "active" : "banned" } }), banned ? "User unbanned" : "User banned")} />)}>{banned ? "✅ Unban" : "🚫 Ban"}</button>
+        <button className="ib r" onClick={() => openModal(banned
+          ? <Confirm title="Unban user" yes="Unban" text={<>Let <b>{user.username}</b> use the shop again?</>}
+              onYes={() => run(() => call("PATCH", `/users/${user.id}`, { body: { status: "active" } }), "User unbanned")} />
+          : <BanModal user={user} />)}>{banned ? "✅ Unban" : "🚫 Ban"}</button>
         <button className="ib r" aria-label={`Delete ${user.username}`} onClick={() => openModal(<Confirm title="Delete user" yes="Delete" danger text={<>Delete <b>{user.username}</b> forever? Users with a balance, sales or payments cannot be deleted — ban them instead.</>}
           onYes={() => run(() => call("DELETE", `/users/${user.id}`), "User deleted")} />)}><Ei n="trash" /></button>
       </div>

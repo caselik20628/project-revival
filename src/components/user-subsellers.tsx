@@ -1,11 +1,12 @@
 import { Ban, Check, CircleDollarSign, KeyRound, Lock, Plus, RectangleHorizontal, Settings, Trash2, TrendingUp, User, Users, Wallet, type LucideIcon } from "lucide-react";
+import { BAN_REASON_MAX, banDraft } from "@/lib/ban";
 import { useEffect, useState, type ReactNode } from "react";
 import { ListState, Pager, Toggle, amountInput, money, useAction, useAdmin, useAdminQuery, type Paged } from "@/components/admin/core";
 import { takeBackLimit } from "@/lib/sub-payment";
 import { SubPaymentCard } from "./user-sub-funds";
 
 export type SubSeller = {
-  id: string; username: string; status: string; balance_cents: string; locked_start_cents?: string;
+  id: string; username: string; status: string; ban_reason?: string | null; balance_cents: string; locked_start_cents?: string;
   api_enabled?: boolean; can_add_funds?: boolean; use_parent_price?: boolean; keys?: number; spent_cents?: string; special_prices?: number;
 };
 export type SubSellerList = Paged<SubSeller> & { max?: number; bonus_cents?: string; sub_keys?: number };
@@ -161,12 +162,32 @@ function DeleteModal({ sub }: { sub: SubSeller }) {
   );
 }
 
+/** Ban with a reason: the sub-seller reads it on the sign-in page after entering the right password. */
+function BanModal({ sub }: { sub: SubSeller }) {
+  const { call, closeModal, toast } = useAdmin();
+  const { run, busy } = useAction();
+  const [reason, setReason] = useState("");
+  async function ban() {
+    const draft = banDraft(reason);
+    if (!draft.ok) return toast(draft.error, "bad");
+    if (await run(async () => { await call("PATCH", `/sub-sellers/${sub.id}`, { body: { status: "banned", banReason: draft.reason } }); return true; }, "Sub-seller banned")) closeModal();
+  }
+  return (
+    <div className="ss-modal">
+      <h3>Ban {sub.username}?</h3>
+      <p className="ss-intro">They cannot sign in or buy until you unban them. Their balance and history are kept.</p>
+      <textarea className="tx" aria-label="Ban reason" style={{ height: 80, padding: "10px 12px" }} maxLength={BAN_REASON_MAX} placeholder="Reason (they see this on the sign-in page)" value={reason} onChange={(event) => setReason(event.target.value)} />
+      <div className="ss-foot"><button type="button" className="ss-line" onClick={closeModal}>CANCEL</button><button type="button" className="ss-danger" disabled={busy} onClick={() => void ban()}>BAN</button></div>
+    </div>
+  );
+}
 export type SubActions = Record<"balance" | "prices" | "yourPrice" | "ban" | "access" | "password" | "remove", (sub: SubSeller) => void>;
 export function SubSellerCard({ sub, busy, on }: { sub: SubSeller; busy?: boolean | undefined; on: SubActions }) {
   const banned = sub.status === "banned";
   return (
     <div className="sub ss-sub" data-testid="sub-seller">
       <div className="h"><I icon={User} /> <b>{sub.username}</b>{banned ? <span className="tag r">BANNED</span> : null}</div>
+      {banned && sub.ban_reason ? <div className="ss-facts"><span style={{ overflowWrap: "anywhere" }}><I icon={Ban} /> Reason: {sub.ban_reason}</span></div> : null}
       <div className="ss-facts"><span><I icon={Wallet} /> {money(sub.balance_cents)}</span><span><I icon={KeyRound} /> {sub.keys ?? 0} keys</span><span><I icon={TrendingUp} /> spent {money(sub.spent_cents ?? 0)}</span></div>
       <div className="ss-facts"><span><I icon={sub.api_enabled ? Check : Ban} /> API</span><span><I icon={sub.can_add_funds ? Check : Ban} /> Add Funds</span><span><I icon={CircleDollarSign} /> {pricingLabel(sub)}</span></div>
       <div className="ss-btns">
@@ -245,7 +266,7 @@ export function SubSellersPage() {
     balance: (sub) => openModal(<BalanceModal sub={sub} mine={mine} />),
     prices: (sub) => openModal(<PricesModal title={`Special prices for ${sub.username}`} intro="Only this sub-seller pays these prices. Not lower than your own price. Empty = default price." path={`/sub-sellers/${sub.id}/prices`} />),
     yourPrice: (sub) => patch(sub, { useParentPrice: !sub.use_parent_price }, sub.use_parent_price ? "Your price switched off" : "They now pay your price"),
-    ban: (sub) => patch(sub, { status: sub.status === "banned" ? "active" : "banned" }, sub.status === "banned" ? "Sub-seller unbanned" : "Sub-seller banned"),
+    ban: (sub) => (sub.status === "banned" ? patch(sub, { status: "active" }, "Sub-seller unbanned") : openModal(<BanModal sub={sub} />)),
     access: (sub) => openModal(<AccessModal sub={sub} />),
     password: (sub) => openModal(<PasswordModal sub={sub} />),
     remove: (sub) => openModal(<DeleteModal sub={sub} />),

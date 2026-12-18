@@ -3,6 +3,7 @@ import { redirect } from "@tanstack/react-router";
 import { setResponseHeader, useSession } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { backendFetch, backendUrl } from "./admin-backend.server";
+import { readBan } from "./ban";
 import {
   originalAdminBottomNavigation,
   originalAdminIcons,
@@ -28,7 +29,8 @@ function getSessionConfig() {
 }
 const adminSession = () => useSession<AdminSession>(getSessionConfig());
 
-type UnlockResult = { ok: true } | { ok: false; twoFactor?: true; maintenance?: true; error?: string };
+// banned: the right password of a banned account; `reason` is what the admin (or the seller, for a sub-seller) wrote.
+type UnlockResult = { ok: true } | { ok: false; twoFactor?: true; maintenance?: true; banned?: true; reason?: string; error?: string };
 
 // The maintenance notice is public and changes rarely: reuse it for a few seconds and never let a slow Railway answer
 // hold the sign-in page or dashboard open for long (the server still enforces maintenance at sign-in).
@@ -77,6 +79,10 @@ export const unlockAdmin = createServerFn({ method: "POST" })
         if (result.status === 401 && result.error === "Incorrect authentication code") return { ok: false, twoFactor: true, error: "Incorrect code. Try again." };
         if (result.status === 401 || result.status === 400) return { ok: false };
         if (result.status === 503) return { ok: false, maintenance: true, error: result.error };
+        if (result.status === 403) {
+          const ban = readBan(result.body);
+          if (ban) return { ok: false, banned: true, reason: ban.reason };
+        }
         if (result.status === 403 || result.status === 404) return { ok: false, error: result.error };
         if (result.status === 429) return { ok: false, error: "Too many attempts. Wait a few minutes and try again." };
         return { ok: false, error: "The server could not be reached. Try again." };

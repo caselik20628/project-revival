@@ -6,7 +6,7 @@ import { ApiError } from '../errors.js';
 import { pricing } from '../pricing.js';
 import { hashPassword } from '../security.js';
 import { subPaymentSettingsRoutes, takeBackLimit } from '../sub-funds.js';
-import { audit, balanceAfter, idSchema, money, one, paged, pagination, passwordSchema, toCents } from '../validation.js';
+import { audit, balanceAfter, banReason, idSchema, money, nextBanReason, one, paged, pagination, passwordSchema, toCents } from '../validation.js';
 
 export const MAX_SUB_SELLERS = 50;
 const pricesSchema = z.object({ prices: z.array(z.object({ planId: idSchema, price: money.nullable() }).strict()).min(1).max(1000) }).strict();
@@ -53,7 +53,7 @@ export function subSellersRouter(pool) {
   router.get('/', async (req, res) => {
     const p = pagination(req.query); const me = req.me.id;
     const count = await pool.query('SELECT count(*) AS total FROM users WHERE parent_id=$1', [me]);
-    const result = await pool.query(`SELECT u.id,u.username,u.status,u.balance_cents,u.api_enabled,u.can_add_funds,u.use_parent_price,u.created_at,
+    const result = await pool.query(`SELECT u.id,u.username,u.status,u.ban_reason,u.balance_cents,u.api_enabled,u.can_add_funds,u.use_parent_price,u.created_at,
       u.locked_start_cents,(SELECT count(*) FROM key_sales s WHERE s.user_id=u.id) AS keys,
       (SELECT COALESCE(sum(s.price_cents),0) FROM key_sales s WHERE s.user_id=u.id) AS spent_cents,
       (SELECT count(*) FROM custom_prices c WHERE c.user_id=u.id) AS special_prices
@@ -88,12 +88,12 @@ export function subSellersRouter(pool) {
     res.json({ data: await listPrices(pool, req.me, 'custom_prices', id) });
   });
   router.patch('/:id', async (req, res) => {
-    const input = z.object({ status: z.enum(['active','banned']), apiEnabled: z.boolean(), canAddFunds: z.boolean(), useParentPrice: z.boolean() })
+    const input = z.object({ status: z.enum(['active','banned']), banReason, apiEnabled: z.boolean(), canAddFunds: z.boolean(), useParentPrice: z.boolean() })
       .partial().strict().refine(value => Object.keys(value).length > 0).parse(req.body);
     await transaction(pool, async client => {
       const sub = await subOf(client, req, 'FOR UPDATE');
-      await client.query('UPDATE users SET status=$2,api_enabled=$3,can_add_funds=$4,use_parent_price=$5,updated_at=now() WHERE id=$1',
-        [sub.id, input.status ?? sub.status, input.apiEnabled ?? sub.api_enabled, input.canAddFunds ?? sub.can_add_funds, input.useParentPrice ?? sub.use_parent_price]);
+      await client.query('UPDATE users SET status=$2,api_enabled=$3,can_add_funds=$4,use_parent_price=$5,ban_reason=$6,updated_at=now() WHERE id=$1',
+        [sub.id, input.status ?? sub.status, input.apiEnabled ?? sub.api_enabled, input.canAddFunds ?? sub.can_add_funds, input.useParentPrice ?? sub.use_parent_price, nextBanReason(input, sub)]);
       await audit(client, req, 'sub_seller_update', 'user', sub.id, { username: sub.username, ...input });
     });
     res.json({ ok: true });
