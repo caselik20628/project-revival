@@ -43,4 +43,28 @@ describe("Admin: load products from the parent shop", () => {
     await waitFor(() => expect(mocks.closeModal).toHaveBeenCalled());
     expect(mocks.call).toHaveBeenCalledWith("POST", "/sources/upstream/sync", { body: { names: ["Drip Client", "Drip Lite"] } });
   });
+  it("shows which loaded products cost more now and selects them in one press", async () => {
+    const list = [
+      { name: "Alpha", plans: 2, loaded: true, off: false, up: 0, down: 0, changes: [] },
+      { name: "Zeta", plans: 1, loaded: true, off: false, up: 1, down: 0, changes: [{ label: "7 Days", from: 120, to: 150 }] },
+    ];
+    mocks.call.mockImplementation(async (method: string) => (method === "GET" ? { products: list } : { created: 0, updated: 1, total: 1 }));
+    render(<ParentLoadBox onDone={() => {}} />);
+    await waitFor(() => expect(screen.getByText("Zeta")).toBeTruthy());
+    expect(screen.getByText(/7 Days: cost \$1\.20 → \$1\.50/)).toBeTruthy();
+    // The product that costs more is listed first.
+    expect(screen.getAllByRole("checkbox").map((b) => b.getAttribute("aria-label"))).toEqual(["Select all", "Zeta", "Alpha"]);
+    fireEvent.click(screen.getByRole("button", { name: "SELECT PRICE INCREASED (1)" }));
+    expect(box("Zeta").checked).toBe(true);
+    expect(box("Alpha").checked).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "LOAD 1 PRODUCT" }));
+    await waitFor(() => expect(mocks.closeModal).toHaveBeenCalled());
+    expect(mocks.call).toHaveBeenCalledWith("POST", "/sources/upstream/sync", { body: { names: ["Zeta"] } });
+  });
+  it("shows no price notice when the server sends no cost changes", async () => {
+    mocks.call.mockImplementation(async () => ({ products }));
+    render(<ParentLoadBox onDone={() => {}} />);
+    await waitFor(() => expect(screen.getByText("Drip Client")).toBeTruthy());
+    expect(screen.queryByTestId("price-risen")).toBeNull();
+  });
 });

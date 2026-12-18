@@ -53,15 +53,25 @@ const catalogItems = async (cfg, fetcher) => { const data = await upstreamCall(c
 const itemName = item => String(item?.product_name ?? '').trim().slice(0, 200);
 const itemValid = item => { const cost = usdCents(item); return Boolean(String(item?.product_id ?? '') && itemName(item) && Number.isFinite(cost) && cost >= 0); };
 
+// One line of the Load pop-up. up/down count the plans whose supplier cost differs from the cost saved at the last Load; changes lists them (admin only).
+export const previewRow = (name, loaded) => ({ name, plans: 0, loaded, off: true, up: 0, down: 0, changes: [] });
+export function noteCost(row, label, saved, now) {
+  if (saved === null || saved === undefined || !Number.isFinite(now) || Number(saved) === now) return;
+  if (now > Number(saved)) row.up++; else row.down++;
+  if (row.changes.length < 20) row.changes.push({ label, from: Number(saved), to: now });
+}
+
 // What the parent shop offers, one line per product, for the admin to choose what to load. `loaded` marks a product already in this shop.
 export async function catalogPreview(db, cfg, fetcher) {
   const items = await catalogItems(cfg, fetcher);
   const have = new Set((await db.query("SELECT source_ref FROM products WHERE source='upstream'")).rows.map(r => r.source_ref));
+  const saved = new Map((await db.query("SELECT pl.source_plan_id,pl.cost_cents FROM product_plans pl JOIN products p ON p.id=pl.product_id WHERE p.source='upstream'")).rows.map(r => [r.source_plan_id, r.cost_cents]));
   const byName = new Map();
   for (const item of items) {
     if (!itemValid(item)) continue;
-    const name = itemName(item), row = byName.get(name) ?? { name, plans: 0, loaded: have.has(name.slice(0, 100)), off: true };
-    row.plans++; row.off = row.off && isDisabled(item); byName.set(name, row);
+    const name = itemName(item), row = byName.get(name) ?? previewRow(name, have.has(name.slice(0, 100)));
+    const ref = String(item.product_id).slice(0, 100);
+    row.plans++; row.off = row.off && isDisabled(item); noteCost(row, String(item.duration ?? ref).trim().slice(0, 60) || ref, saved.get(ref), usdCents(item)); byName.set(name, row);
   }
   return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
 }

@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { ApiError } from './errors.js';
 import { readSettings, writeSetting } from './settings.js';
-import { marginFor } from './source-margins.js';
-import { tierPrices, UNAVAILABLE } from './upstream.js';
+import { marginFor, neatDuration } from './source-margins.js';
+import { noteCost, previewRow, tierPrices, UNAVAILABLE } from './upstream.js';
 
 // Bantibhaiya Shop: a second supplier beside the Parent Admin Shop. One local product per supplier product (PID), one plan per duration.
 // Its API key and master key are stored server-side only and never returned to any client.
@@ -63,10 +63,15 @@ const priceList = async (cfg, fetcher) => { const data = await bantiCall(cfg, { 
 export async function bantiPreview(db, cfg, fetcher) {
   const items = await priceList(cfg, fetcher);
   const have = new Set((await db.query('SELECT source_ref FROM products WHERE source=$1', [BANTI])).rows.map(r => r.source_ref));
+  const saved = new Map((await db.query('SELECT p.source_ref,pl.source_plan_id,pl.cost_cents FROM product_plans pl JOIN products p ON p.id=pl.product_id WHERE p.source=$1', [BANTI])).rows.map(r => [`${r.source_ref}\n${r.source_plan_id}`, r.cost_cents]));
+  // Without both rupee rates a cost cannot be worked out, so nothing is compared.
+  const rates = cfg.creditInr > 0 && cfg.inrPerUsd > 0;
   const byName = new Map();
   for (const item of items) {
-    const name = itemName(item), row = byName.get(name) ?? { name, plans: 0, loaded: false, off: true };
-    row.plans += itemPlans(item).length; row.loaded = row.loaded || have.has(itemRef(item)); row.off = row.off && itemOff(item); byName.set(name, row);
+    const name = itemName(item), row = byName.get(name) ?? previewRow(name, false);
+    row.plans += itemPlans(item).length; row.loaded = row.loaded || have.has(itemRef(item)); row.off = row.off && itemOff(item);
+    if (rates) for (const d of itemPlans(item)) noteCost(row, neatDuration(d.label), saved.get(`${itemRef(item)}\n${d.label}`), bantiCostCents(d.credits, cfg.creditInr, cfg.inrPerUsd));
+    byName.set(name, row);
   }
   return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -95,8 +100,11 @@ export async function bantiSync(client, cfg, fetcher, { only = null, knownOnly =
         const cost = bantiCostCents(d.credits, cfg.creditInr, cfg.inrPerUsd);
         const plan = (await client.query('SELECT id FROM product_plans WHERE product_id=$1 AND source_plan_id=$2', [product.id, d.label])).rows[0];
         const { price, reseller, pro } = tierPrices(cost, marginFor(cfg, d.label, plan?.id));
-        if (plan) { await client.query('UPDATE product_plans SET cost_cents=$2,price_cents=$3,reseller_price_cents=COALESCE($4::bigint,reseller_price_cents),pro_price_cents=COALESCE($5::bigint,pro_price_cents) WHERE id=$1', [plan.id, cost, price, reseller, pro]); updated++; }
-        else { await client.query('INSERT INTO product_plans(id,product_id,label,price_cents,cost_cents,source_plan_id,reseller_price_cents,pro_price_cents) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)', [randomUUID(), product.id, d.label, price, cost, d.label, reseller, pro]); created++; }
+        // The shown name is the tidy spelling ("7 DaYs" -> "7 Days"); source_plan_id keeps the supplier's own text, which a purchase sends back.
+        // A plan still showing the supplier's raw text gets the tidy name too; a name the admin typed is never replaced.
+        const label = neatDuration(d.label).slice(0, 60);
+        if (plan) { await client.query('UPDATE product_plans SET cost_cents=$2,price_cents=$3,reseller_price_cents=COALESCE($4::bigint,reseller_price_cents),pro_price_cents=COALESCE($5::bigint,pro_price_cents),label=CASE WHEN label=source_plan_id THEN $6 ELSE label END WHERE id=$1', [plan.id, cost, price, reseller, pro, label]); updated++; }
+        else { await client.query('INSERT INTO product_plans(id,product_id,label,price_cents,cost_cents,source_plan_id,reseller_price_cents,pro_price_cents) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)', [randomUUID(), product.id, label, price, cost, d.label, reseller, pro]); created++; }
       }
     }
   } catch (error) {
